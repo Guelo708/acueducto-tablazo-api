@@ -1,5 +1,6 @@
 package com.cesde.aguas_paraiso.dto;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -74,7 +75,43 @@ public record PredioResponseDTO(
                 description = "Fecha y hora de la última actualización",
                 example = "2026-10-20T14:45:00"
         )
-        LocalDateTime fechaActualizacion
+        LocalDateTime fechaActualizacion,
+
+        @Schema(
+                description = "Fecha desde la cual inicia la facturación del predio (primer día del mes)",
+                example = "2026-10-01"
+        )
+        LocalDate fechaInicioFacturacion
 
 ) {
+    public PredioResponseDTO(
+            Long id,
+            String codigoPredio,
+            UsuarioResumenDTO propietario,
+            SectorResponseDTO sector,
+            TipoPredioResponseDTO tipoPredio,
+            String nombrePredio,
+            String vereda,
+            String corregimiento,
+            String municipio,
+            String observaciones,
+            LocalDateTime fechaCreacion,
+            LocalDateTime fechaActualizacion
+    ) {
+        this(
+                id,
+                codigoPredio,
+                propietario,
+                sector,
+                tipoPredio,
+                nombrePredio,
+                vereda,
+                corregimiento,
+                municipio,
+                observaciones,
+                fechaCreacion,
+                fechaActualizacion,
+                null
+        );
+    }
 }

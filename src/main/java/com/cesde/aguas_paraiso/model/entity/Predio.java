@@ -5,6 +5,8 @@ import com.cesde.aguas_paraiso.model.embeddable.Ubicacion;
 import jakarta.persistence.*;
 import lombok.*;
 
+import java.time.LocalDate;
+
 @Entity
 @Table(name = "predios")
 @Getter
@@ -31,4 +33,7 @@ public class Predio extends BaseEntity {
     @ManyToOne
     @JoinColumn(name = "tipo_predio_id", nullable = false)
     private TipoPredio tipoPredio;
+
+    @Column(name = "fecha_inicio_facturacion")
+    private LocalDate fechaInicioFacturacion;
 }

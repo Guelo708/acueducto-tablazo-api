@@ -1,5 +1,7 @@
 package com.cesde.aguas_paraiso.dto;
 
+import java.time.LocalDate;
+
 import io.swagger.v3.oas.annotations.media.Schema;
 
 @Schema(description = "Datos para registrar o actualizar un predio")
@@ -57,7 +59,38 @@ public record PredioRequestDTO(
                 description = "Información adicional sobre el predio o su ubicación",
                 example = "Entrada ubicada junto a la vía principal"
         )
-        String observaciones
+        String observaciones,
+
+        @Schema(
+                description = "Fecha desde la cual inicia la facturación del predio (opcional; si se omite al crear, se asigna el primer día del mes actual en Colombia)",
+                example = "2026-12-01",
+                nullable = true
+        )
+        LocalDate fechaInicioFacturacion
 
 ) {
+    public PredioRequestDTO(
+            String codigoPredio,
+            Long propietarioId,
+            Long sectorId,
+            Long tipoPredioId,
+            String nombrePredio,
+            String vereda,
+            String corregimiento,
+            String municipio,
+            String observaciones
+    ) {
+        this(
+                codigoPredio,
+                propietarioId,
+                sectorId,
+                tipoPredioId,
+                nombrePredio,
+                vereda,
+                corregimiento,
+                municipio,
+                observaciones,
+                null
+        );
+    }
 }

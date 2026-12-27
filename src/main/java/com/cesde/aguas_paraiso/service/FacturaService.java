@@ -16,6 +16,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
+import java.time.YearMonth;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -258,9 +259,10 @@ public class FacturaService {
      * 2. El año debe ser mayor que cero.
      * 3. No puede existir otra factura para el mismo predio y periodo.
      * 4. El predio, su tipo y su propietario deben existir.
-     * 5. Debe existir una tarifa vigente para el periodo.
-     * 6. El valor se copia desde la tarifa vigente.
-     * 7. El estado inicial es PENDIENTE.
+     * 5. El periodo no puede ser anterior al mes de inicio de facturación del predio.
+     * 6. Debe existir una tarifa vigente para el periodo.
+     * 7. El valor se copia desde la tarifa vigente.
+     * 8. El estado inicial es PENDIENTE.
      */
     @Transactional
     public FacturaResponseDTO generarFactura(
@@ -312,6 +314,14 @@ public class FacturaService {
         List<Factura> facturasGeneradas = new ArrayList<>();
 
         for (Predio predio : predios) {
+            if (esPeriodoAnteriorAlInicio(
+                    obtenerMesInicioFacturacion(predio),
+                    mes,
+                    anio
+            )) {
+                continue;
+            }
+
             boolean facturaExistente = facturaRepository
                     .existsByPredioIdAndMesAndAnio(
                             predio.getId(),
@@ -459,6 +469,19 @@ public class FacturaService {
                                         + predioId
                         )
                 );
+
+        YearMonth mesInicio = obtenerMesInicioFacturacion(predio);
+        if (esPeriodoAnteriorAlInicio(mesInicio, mes, anio)) {
+            throw new IllegalArgumentException(
+                    String.format(
+                            "No se puede facturar el periodo %02d/%d porque el predio inicia facturación en %02d/%d",
+                            mes,
+                            anio,
+                            mesInicio.getMonthValue(),
+                            mesInicio.getYear()
+                    )
+            );
+        }
 
         if (predio.getTipoPredio() == null
                 || predio.getTipoPredio().getId() == null) {
@@ -675,6 +698,31 @@ public class FacturaService {
                     "El año debe ser mayor que cero"
             );
         }
+    }
+
+    /**
+     * Resuelve el primer mes facturable de un predio usando fechaInicioFacturacion
+     * y, como respaldo para registros antiguos sin ese campo, su fechaCreacion.
+     */
+    private YearMonth obtenerMesInicioFacturacion(Predio predio) {
+        if (predio.getFechaInicioFacturacion() != null) {
+            return YearMonth.from(predio.getFechaInicioFacturacion());
+        }
+
+        if (predio.getFechaCreacion() != null) {
+            return YearMonth.from(predio.getFechaCreacion());
+        }
+
+        return null;
+    }
+
+    private boolean esPeriodoAnteriorAlInicio(
+            YearMonth mesInicio,
+            Integer mes,
+            Integer anio
+    ) {
+        return mesInicio != null
+                && YearMonth.of(anio, mes).isBefore(mesInicio);
     }
 
     private void validarRangoFechas(

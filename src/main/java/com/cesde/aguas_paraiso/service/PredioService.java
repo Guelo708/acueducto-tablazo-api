@@ -18,6 +18,8 @@ import com.cesde.aguas_paraiso.repository.UsuarioRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.Optional;
 
@@ -49,6 +51,8 @@ import java.util.Optional;
 @Service
 @Transactional(readOnly = true)
 public class PredioService {
+
+    private static final ZoneId ZONA_COLOMBIA = ZoneId.of("America/Bogota");
 
     /**
      * Repositorio principal utilizado para consultar
@@ -192,6 +196,8 @@ public class PredioService {
      * 2. El propietario debe existir.
      * 3. El sector debe existir.
      * 4. El tipo de predio debe existir.
+     * 5. La fecha de inicio de facturación se normaliza al primer día del mes
+     *    (si no se especifica, toma el mes actual en Colombia).
      *
      * El cliente envía solamente los IDs de las relaciones.
      * El servicio recupera las entidades reales antes de guardar.
@@ -226,6 +232,9 @@ public class PredioService {
         );
 
         Ubicacion ubicacion = construirUbicacion(dto);
+        LocalDate fechaInicioFacturacion = normalizarFechaInicioFacturacion(
+                dto.fechaInicioFacturacion()
+        );
 
         Predio predio = Predio.builder()
                 .codigoPredio(dto.codigoPredio())
@@ -233,6 +242,7 @@ public class PredioService {
                 .propietario(propietario)
                 .sector(sector)
                 .tipoPredio(tipoPredio)
+                .fechaInicioFacturacion(fechaInicioFacturacion)
                 .build();
 
         Predio predioGuardado = predioRepository.save(predio);
@@ -300,6 +310,13 @@ public class PredioService {
         predioExistente.setPropietario(propietario);
         predioExistente.setSector(sector);
         predioExistente.setTipoPredio(tipoPredio);
+
+        // Si el cliente no envía este campo (ej. frontend actual), se conserva el valor existente.
+        if (dto.fechaInicioFacturacion() != null) {
+            predioExistente.setFechaInicioFacturacion(
+                    dto.fechaInicioFacturacion().withDayOfMonth(1)
+            );
+        }
 
         Predio predioActualizado =
                 predioRepository.save(predioExistente);
@@ -438,6 +455,16 @@ public class PredioService {
                 .build();
     }
 
+    private LocalDate normalizarFechaInicioFacturacion(
+            LocalDate fechaSolicitada
+    ) {
+        LocalDate fechaBase = fechaSolicitada != null
+                ? fechaSolicitada
+                : LocalDate.now(ZONA_COLOMBIA);
+
+        return fechaBase.withDayOfMonth(1);
+    }
+
     /**
      * Convierte una entidad Predio en PredioResponseDTO.
      *
@@ -480,7 +507,8 @@ public class PredioService {
                         ? ubicacion.getObservaciones()
                         : null,
                 predio.getFechaCreacion(),
-                predio.getFechaActualizacion()
+                predio.getFechaActualizacion(),
+                predio.getFechaInicioFacturacion()
         );
     }
 
