@@ -25,7 +25,7 @@ public record PagoConsolidadoResponseDTO(
         @Schema(description = "Cantidad de facturas que quedaron completamente PAGADAS", example = "3")
         int facturasSaldadasCount,
 
-        @Schema(description = "Cantidad de facturas que quedaron con abono PARCIAL", example = "1")
+        @Schema(description = "Cantidad de facturas que recibieron un abono y aún tienen saldo", example = "1")
         int facturasAbonadasParcialCount,
 
         @Schema(description = "Cantidad de facturas que aún conservan saldo pendiente", example = "2")

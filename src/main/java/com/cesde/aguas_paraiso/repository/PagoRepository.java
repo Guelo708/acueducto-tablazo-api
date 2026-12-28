@@ -7,6 +7,7 @@ import org.springframework.data.repository.query.Param;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -19,6 +20,26 @@ public interface PagoRepository extends JpaRepository<Pago, Long> {
     @Query("SELECT p.factura.id FROM Pago p WHERE p.id = :pagoId")
     Optional<Long> buscarFacturaIdPorPagoId(
             @Param("pagoId") Long pagoId
+    );
+
+    interface TotalPagado {
+        Long getFacturaId();
+
+        BigDecimal getTotal();
+    }
+
+    /**
+     * Suma los pagos de varias facturas en una sola consulta.
+     * Las facturas sin pagos no aparecen en el resultado.
+     */
+    @Query("""
+        SELECT p.factura.id AS facturaId, SUM(p.valorPagado) AS total
+        FROM Pago p
+        WHERE p.factura.id IN :facturaIds
+        GROUP BY p.factura.id
+    """)
+    List<TotalPagado> sumarPagosPorFacturas(
+            @Param("facturaIds") Collection<Long> facturaIds
     );
 
     List<Pago> findByFacturaIdOrderByFechaPagoDesc(

@@ -10,6 +10,7 @@ import com.cesde.aguas_paraiso.model.entity.Tarifa;
 import com.cesde.aguas_paraiso.model.entity.Usuario;
 import com.cesde.aguas_paraiso.model.enums.EstadoFactura;
 import com.cesde.aguas_paraiso.repository.FacturaRepository;
+import com.cesde.aguas_paraiso.repository.PagoRepository;
 import com.cesde.aguas_paraiso.repository.PredioRepository;
 import com.cesde.aguas_paraiso.repository.TarifaRepository;
 import com.cesde.aguas_paraiso.repository.UsuarioRepository;
@@ -17,11 +18,14 @@ import com.cesde.aguas_paraiso.repository.UsuarioRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.stream.Collectors;
 
 /**
  * Servicio encargado de gestionar la lógica de negocio
@@ -45,6 +49,7 @@ public class FacturaService {
     private final PredioRepository predioRepository;
     private final TarifaRepository tarifaRepository;
     private final UsuarioRepository usuarioRepository;
+    private final PagoRepository pagoRepository;
 
     /**
      * Constructor utilizado por Spring para inyectar
@@ -54,12 +59,14 @@ public class FacturaService {
             FacturaRepository facturaRepository,
             PredioRepository predioRepository,
             TarifaRepository tarifaRepository,
-            UsuarioRepository usuarioRepository
+            UsuarioRepository usuarioRepository,
+            PagoRepository pagoRepository
     ) {
         this.facturaRepository = facturaRepository;
         this.predioRepository = predioRepository;
         this.tarifaRepository = tarifaRepository;
         this.usuarioRepository = usuarioRepository;
+        this.pagoRepository = pagoRepository;
     }
 
     /**
@@ -264,7 +271,8 @@ public class FacturaService {
      * 5. El periodo no puede ser anterior al mes de inicio de facturación del predio.
      * 6. Debe existir una tarifa vigente para el periodo.
      * 7. El valor se copia desde la tarifa vigente.
-     * 8. El estado inicial es PENDIENTE.
+     * 8. Vence el día 15 del mes siguiente. Nace PENDIENTE, o VENCIDA si
+     *    al generarla ya pasó esa fecha.
      */
     @Transactional
     public FacturaResponseDTO generarFactura(
@@ -361,27 +369,48 @@ public class FacturaService {
     }
 
     /**
-     * Marca como VENCIDAS las facturas cuya fecha de vencimiento
-     * ya pasó y que no se encuentran PAGADAS.
+     * Recalcula la fecha límite y el estado de todas las facturas no pagadas
+     * según {@link ReglaVencimiento}. También corrige las que se generaron con
+     * la regla anterior, que vencían el día 15 del mismo mes.
      *
      * @return cantidad de facturas que cambiaron de estado
      */
     @Transactional
     public int actualizarFacturasVencidas() {
-        LocalDate fechaActual = LocalDate.now();
-
-        List<Factura> facturasVencidas = facturaRepository
-                .findByFechaVencimientoBeforeAndEstadoNotOrderByAnioAscMesAscIdAsc(
-                        fechaActual,
+        List<Factura> facturas = facturaRepository
+                .findByEstadoNotOrderByAnioAscMesAscIdAsc(
                         EstadoFactura.PAGADA
                 );
 
+        if (facturas.isEmpty()) {
+            return 0;
+        }
+
+        // Los pagos se suman después de bloquear las facturas.
+        Map<Long, BigDecimal> pagadoPorFactura = pagoRepository
+                .sumarPagosPorFacturas(
+                        facturas.stream().map(Factura::getId).toList()
+                )
+                .stream()
+                .collect(Collectors.toMap(
+                        PagoRepository.TotalPagado::getFacturaId,
+                        PagoRepository.TotalPagado::getTotal
+                ));
+
+        LocalDate hoy = ReglaVencimiento.hoy();
         int cantidadActualizada = 0;
 
-        for (Factura factura : facturasVencidas) {
-            if (factura.getEstado() != EstadoFactura.VENCIDA) {
-                factura.setEstado(EstadoFactura.VENCIDA);
-                facturaRepository.save(factura);
+        for (Factura factura : facturas) {
+            EstadoFactura estadoAnterior = factura.getEstado();
+
+            ReglaVencimiento.aplicar(
+                    factura,
+                    pagadoPorFactura.getOrDefault(factura.getId(), BigDecimal.ZERO),
+                    hoy
+            );
+            facturaRepository.save(factura);
+
+            if (factura.getEstado() != estadoAnterior) {
                 cantidadActualizada++;
             }
         }
@@ -528,12 +557,6 @@ public class FacturaService {
                 1
         );
 
-        LocalDate fechaVencimiento = LocalDate.of(
-                anio,
-                mes,
-                15
-        );
-
         Tarifa tarifaVigente = obtenerTarifaUnica(
                 predio.getTipoPredio().getId(),
                 fechaGeneracion
@@ -550,9 +573,13 @@ public class FacturaService {
                 .anio(anio)
                 .valorFactura(tarifaVigente.getValor())
                 .fechaGeneracion(fechaGeneracion)
-                .fechaVencimiento(fechaVencimiento)
-                .estado(EstadoFactura.PENDIENTE)
                 .build();
+
+        ReglaVencimiento.aplicar(
+                factura,
+                BigDecimal.ZERO,
+                ReglaVencimiento.hoy()
+        );
 
         return facturaRepository.save(factura);
     }

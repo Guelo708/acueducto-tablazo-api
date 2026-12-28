@@ -9,6 +9,7 @@ import com.cesde.aguas_paraiso.model.entity.Tarifa;
 import com.cesde.aguas_paraiso.model.entity.TipoPredio;
 import com.cesde.aguas_paraiso.model.entity.Usuario;
 import com.cesde.aguas_paraiso.repository.FacturaRepository;
+import com.cesde.aguas_paraiso.repository.PagoRepository;
 import com.cesde.aguas_paraiso.repository.PredioRepository;
 import com.cesde.aguas_paraiso.repository.TarifaRepository;
 import com.cesde.aguas_paraiso.repository.UsuarioRepository;
@@ -47,6 +48,9 @@ class FacturaServiceTest {
 
     @Mock
     private UsuarioRepository usuarioRepository;
+
+    @Mock
+    private PagoRepository pagoRepository;
 
     @InjectMocks
     private FacturaService facturaService;
@@ -133,6 +137,7 @@ class FacturaServiceTest {
         );
 
         assertEquals(12, respuesta.mes());
+        assertEquals(LocalDate.of(2027, 1, 15), respuesta.fechaVencimiento());
         assertEquals(2026, respuesta.anio());
         assertEquals(new BigDecimal("15000.00"), respuesta.valorFactura());
     }

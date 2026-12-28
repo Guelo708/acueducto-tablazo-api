@@ -357,28 +357,13 @@ public class PagoService {
     /**
      * Actualiza el estado de una factura segÃºn el total pagado.
      *
-     * - PAGADA: total pagado igual o superior al valor facturado.
-     * - PARCIAL: existe un abono, pero aÃºn queda saldo.
-     * - VENCIDA: no hay pagos y la fecha lÃ­mite ya pasÃ³.
-     * - PENDIENTE: no hay pagos y todavÃ­a no ha vencido.
+     * La regla completa está en {@link ReglaVencimiento}.
      */
     private void actualizarEstadoFactura(
             Factura factura,
             BigDecimal totalPagado
     ) {
-        if (totalPagado.compareTo(
-                factura.getValorFactura()
-        ) >= 0) {
-            factura.setEstado(EstadoFactura.PAGADA);
-        } else if (totalPagado.compareTo(BigDecimal.ZERO) > 0) {
-            factura.setEstado(EstadoFactura.PARCIAL);
-        } else if (LocalDate.now().isAfter(
-                factura.getFechaVencimiento()
-        )) {
-            factura.setEstado(EstadoFactura.VENCIDA);
-        } else {
-            factura.setEstado(EstadoFactura.PENDIENTE);
-        }
+        ReglaVencimiento.aplicar(factura, totalPagado, ReglaVencimiento.hoy());
 
         facturaRepository.save(factura);
     }
@@ -670,7 +655,8 @@ public class PagoService {
 
             if (factura.getEstado() == EstadoFactura.PAGADA) {
                 facturasSaldadas++;
-            } else if (factura.getEstado() == EstadoFactura.PARCIAL) {
+            } else {
+                // Puede quedar PARCIAL o seguir VENCIDA si ya pasó la fecha límite.
                 facturasAbonadasParcial++;
             }
 

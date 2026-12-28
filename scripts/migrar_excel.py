@@ -343,14 +343,17 @@ def main():
         fecha_pago_raw = row[col_map["fecha_pago"]] if "fecha_pago" in col_map else None
 
         f_gen = dt.date(anio, mes, 1)
-        f_venc = dt.date(anio, mes, 15)
+        # Se cobra mes vencido: la factura vence el 15 del mes siguiente.
+        f_venc = dt.date(anio + mes // 12, mes % 12 + 1, 15)
 
         if valor_pago >= valor_tarifa and valor_tarifa > 0:
             estado = "PAGADA"
+        elif f_venc < hoy:
+            estado = "VENCIDA"
         elif valor_pago > 0:
             estado = "PARCIAL"
         else:
-            estado = "VENCIDA" if f_venc < hoy else "PENDIENTE"
+            estado = "PENDIENTE"
 
         u_info = usuarios_map[cedula]
         nombre_completo = " ".join(filter(None, [

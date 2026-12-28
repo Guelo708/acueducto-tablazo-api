@@ -73,8 +73,7 @@ public interface FacturaRepository
     );
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
-    List<Factura> findByFechaVencimientoBeforeAndEstadoNotOrderByAnioAscMesAscIdAsc(
-            LocalDate fecha,
+    List<Factura> findByEstadoNotOrderByAnioAscMesAscIdAsc(
             EstadoFactura estado
     );
 

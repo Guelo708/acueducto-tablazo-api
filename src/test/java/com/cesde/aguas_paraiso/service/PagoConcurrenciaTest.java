@@ -32,6 +32,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.YearMonth;
+import java.time.ZoneId;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -144,13 +146,49 @@ class PagoConcurrenciaTest {
         assertEquals(estado, facturaRepository.findById(facturaId).orElseThrow().getEstado());
     }
 
+    /** Factura del mes actual generada con la regla anterior: vencía el mismo mes. */
+    private void dejarComoFacturaAntiguaDelMesActual() {
+        YearMonth mesActual = YearMonth.now(ZoneId.of("America/Bogota"));
+        Factura factura = facturaRepository.findById(facturaId).orElseThrow();
+        factura.setMes(mesActual.getMonthValue());
+        factura.setAnio(mesActual.getYear());
+        factura.setFechaVencimiento(mesActual.atDay(15));
+        factura.setEstado(EstadoFactura.VENCIDA);
+        facturaRepository.save(factura);
+    }
+
+    @Test
+    void actualizarVencidas_corrigeLasFacturasDelMesActual() {
+        dejarComoFacturaAntiguaDelMesActual();
+
+        assertEquals(1, facturaService.actualizarFacturasVencidas());
+
+        Factura corregida = facturaRepository.findById(facturaId).orElseThrow();
+        assertEquals(EstadoFactura.PENDIENTE, corregida.getEstado());
+        assertEquals(
+                YearMonth.now(ZoneId.of("America/Bogota")).plusMonths(1).atDay(15),
+                corregida.getFechaVencimiento());
+        assertEquals(0, facturaService.actualizarFacturasVencidas());
+    }
+
+    @Test
+    void actualizarVencidas_conAbono_quedaParcialEnElPlazoYVencidaDespues() {
+        pagoService.registrar(pago("5000"));
+        facturaService.actualizarFacturasVencidas();
+        assertFactura("5000", EstadoFactura.VENCIDA);
+
+        dejarComoFacturaAntiguaDelMesActual();
+        facturaService.actualizarFacturasVencidas();
+        assertFactura("5000", EstadoFactura.PARCIAL);
+    }
+
     @Test
     void dosPagosIndividuales_noSuperanElSaldo() {
         Future<?> segundo = pagarMientrasOtraOperacionEspera(
                 "10000", () -> pagoService.registrar(pago("10000")));
 
         assertRechazada(segundo);
-        assertFactura("10000", EstadoFactura.PARCIAL);
+        assertFactura("10000", EstadoFactura.VENCIDA);
     }
 
     @Test
@@ -161,7 +199,7 @@ class PagoConcurrenciaTest {
                         LocalDate.of(2026, 2, 1), MetodoPago.NEQUI, null)));
 
         assertRechazada(consolidado);
-        assertFactura("10000", EstadoFactura.PARCIAL);
+        assertFactura("10000", EstadoFactura.VENCIDA);
     }
 
     @Test
@@ -183,7 +221,7 @@ class PagoConcurrenciaTest {
                 "10000", () -> pagoService.eliminar(abonoId));
 
         eliminacion.get(10, TimeUnit.SECONDS);
-        assertFactura("10000", EstadoFactura.PARCIAL);
+        assertFactura("10000", EstadoFactura.VENCIDA);
     }
 
     @Test
