@@ -12,6 +12,7 @@ import com.cesde.aguas_paraiso.model.entity.TipoPredio;
 import com.cesde.aguas_paraiso.model.entity.Usuario;
 import com.cesde.aguas_paraiso.repository.PredioRepository;
 import com.cesde.aguas_paraiso.repository.SectorRepository;
+import com.cesde.aguas_paraiso.repository.TarifaRepository;
 import com.cesde.aguas_paraiso.repository.TipoPredioRepository;
 import com.cesde.aguas_paraiso.repository.UsuarioRepository;
 
@@ -79,6 +80,12 @@ public class PredioService {
     private final TipoPredioRepository tipoPredioRepository;
 
     /**
+     * Repositorio utilizado para comprobar que el tipo de predio
+     * tenga una tarifa vigente.
+     */
+    private final TarifaRepository tarifaRepository;
+
+    /**
      * Constructor utilizado por Spring para inyectar
      * automáticamente los repositorios necesarios.
      *
@@ -86,17 +93,20 @@ public class PredioService {
      * @param usuarioRepository repositorio de usuarios
      * @param sectorRepository repositorio de sectores
      * @param tipoPredioRepository repositorio de tipos de predio
+     * @param tarifaRepository repositorio de tarifas
      */
     public PredioService(
             PredioRepository predioRepository,
             UsuarioRepository usuarioRepository,
             SectorRepository sectorRepository,
-            TipoPredioRepository tipoPredioRepository
+            TipoPredioRepository tipoPredioRepository,
+            TarifaRepository tarifaRepository
     ) {
         this.predioRepository = predioRepository;
         this.usuarioRepository = usuarioRepository;
         this.sectorRepository = sectorRepository;
         this.tipoPredioRepository = tipoPredioRepository;
+        this.tarifaRepository = tarifaRepository;
     }
 
     /**
@@ -198,6 +208,7 @@ public class PredioService {
      * 4. El tipo de predio debe existir.
      * 5. La fecha de inicio de facturación se normaliza al primer día del mes
      *    (si no se especifica, toma el mes actual en Colombia).
+     * 6. El tipo de predio debe tener una tarifa vigente.
      *
      * El cliente envía solamente los IDs de las relaciones.
      * El servicio recupera las entidades reales antes de guardar.
@@ -230,6 +241,8 @@ public class PredioService {
         TipoPredio tipoPredio = buscarTipoPredio(
                 dto.tipoPredioId()
         );
+
+        validarTarifaVigente(tipoPredio);
 
         Ubicacion ubicacion = construirUbicacion(dto);
         LocalDate fechaInicioFacturacion = normalizarFechaInicioFacturacion(
@@ -302,6 +315,14 @@ public class PredioService {
         TipoPredio tipoPredio = buscarTipoPredio(
                 dto.tipoPredioId()
         );
+
+        // Solo al cambiar de tipo: un predio antiguo cuyo tipo se quedó sin
+        // tarifa debe poder seguir editándose.
+        if (predioExistente.getTipoPredio() == null
+                || !tipoPredio.getId().equals(
+                predioExistente.getTipoPredio().getId())) {
+            validarTarifaVigente(tipoPredio);
+        }
 
         Ubicacion ubicacion = construirUbicacion(dto);
 
@@ -434,6 +455,26 @@ public class PredioService {
                                 "El tipo de predio indicado no existe"
                         )
                 );
+    }
+
+    /**
+     * Comprueba que el tipo de predio tenga una tarifa vigente hoy en Colombia.
+     *
+     * @param tipoPredio tipo que se asignará al predio
+     */
+    private void validarTarifaVigente(
+            TipoPredio tipoPredio
+    ) {
+        if (tarifaRepository.buscarTarifasVigentes(
+                tipoPredio.getId(),
+                LocalDate.now(ZONA_COLOMBIA)
+        ).isEmpty()) {
+            throw new IllegalArgumentException(
+                    "El tipo de predio \"" + tipoPredio.getNombre()
+                            + "\" no tiene una tarifa vigente. "
+                            + "Registra su tarifa antes de asignarlo a un predio"
+            );
+        }
     }
 
     /**

@@ -263,7 +263,7 @@ public class PagoService {
     ) {
         validarDatosPago(dto);
 
-        Factura factura = buscarFactura(dto.facturaId());
+        Factura factura = bloquearFactura(dto.facturaId());
 
         if (factura.getEstado() == EstadoFactura.PAGADA) {
             throw new IllegalArgumentException(
@@ -322,14 +322,22 @@ public class PagoService {
      */
     @Transactional
     public void eliminar(Long id) {
-        Pago pago = pagoRepository.findById(id)
+        // La factura se bloquea antes de cargar el pago: cargarlo primero
+        // dejaría en memoria un estado que otro pago pudo haber cambiado.
+        Factura factura = pagoRepository.buscarFacturaIdPorPagoId(id)
+                .map(this::bloquearFactura)
                 .orElseThrow(() ->
                         new IllegalArgumentException(
                                 "No existe un pago con el ID: " + id
                         )
                 );
 
-        Factura factura = pago.getFactura();
+        Pago pago = pagoRepository.findById(id)
+                .orElseThrow(() ->
+                        new IllegalArgumentException(
+                                "No existe un pago con el ID: " + id
+                        )
+                );
 
         pagoRepository.delete(pago);
         pagoRepository.flush();
@@ -438,6 +446,20 @@ public class PagoService {
         }
 
         return facturaRepository.findById(facturaId)
+                .orElseThrow(() ->
+                        new IllegalArgumentException(
+                                "No existe una factura con el ID: "
+                                        + facturaId
+                        )
+                );
+    }
+
+    /**
+     * Carga la factura y bloquea su fila hasta el final de la transacción,
+     * para que dos pagos simultáneos no calculen el mismo saldo.
+     */
+    private Factura bloquearFactura(Long facturaId) {
+        return facturaRepository.buscarPorIdParaActualizar(facturaId)
                 .orElseThrow(() ->
                         new IllegalArgumentException(
                                 "No existe una factura con el ID: "

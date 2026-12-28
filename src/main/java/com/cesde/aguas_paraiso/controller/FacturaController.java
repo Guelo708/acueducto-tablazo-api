@@ -2,6 +2,7 @@ package com.cesde.aguas_paraiso.controller;
 
 import com.cesde.aguas_paraiso.dto.FacturaRequestDTO;
 import com.cesde.aguas_paraiso.dto.FacturaResponseDTO;
+import com.cesde.aguas_paraiso.dto.GeneracionMensualResponseDTO;
 import com.cesde.aguas_paraiso.model.enums.EstadoFactura;
 import com.cesde.aguas_paraiso.service.FacturaService;
 
@@ -378,14 +379,14 @@ public class FacturaController {
     @PostMapping("/generar-mensuales")
     @Operation(
             summary = "Generar facturas mensuales",
-            description = "Genera las facturas de todos los predios para un mes y año"
+            description = "Genera las facturas de todos los predios para un mes y año e informa los que no se pudieron facturar"
     )
-    public ResponseEntity<List<FacturaResponseDTO>>
+    public ResponseEntity<GeneracionMensualResponseDTO>
     generarFacturasMensuales(
             @RequestParam Integer mes,
             @RequestParam Integer anio
     ) {
-        List<FacturaResponseDTO> facturas =
+        GeneracionMensualResponseDTO resultado =
                 facturaService.generarFacturasMensuales(
                         mes,
                         anio
@@ -393,7 +394,7 @@ public class FacturaController {
 
         return ResponseEntity
                 .status(HttpStatus.CREATED)
-                .body(facturas);
+                .body(resultado);
     }
 
     /**

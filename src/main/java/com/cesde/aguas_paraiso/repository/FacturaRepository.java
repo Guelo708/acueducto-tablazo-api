@@ -2,7 +2,11 @@ package com.cesde.aguas_paraiso.repository;
 
 import com.cesde.aguas_paraiso.model.entity.Factura;
 import com.cesde.aguas_paraiso.model.enums.EstadoFactura;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
 import java.time.LocalDate;
 import java.util.List;
@@ -10,6 +14,17 @@ import java.util.Optional;
 
 public interface FacturaRepository
         extends JpaRepository<Factura, Long> {
+
+    /**
+     * Carga la factura bloqueando su fila hasta que termine la transacción.
+     * Todo cambio de pagos o de estado debe pasar por aquí (o por otra consulta
+     * con bloqueo) antes de calcular el saldo.
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT f FROM Factura f WHERE f.id = :id")
+    Optional<Factura> buscarPorIdParaActualizar(
+            @Param("id") Long id
+    );
 
     Optional<Factura> findByPredioIdAndMesAndAnio(
             Long predioId,
@@ -57,7 +72,8 @@ public interface FacturaRepository
             EstadoFactura estado
     );
 
-    List<Factura> findByFechaVencimientoBeforeAndEstadoNot(
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    List<Factura> findByFechaVencimientoBeforeAndEstadoNotOrderByAnioAscMesAscIdAsc(
             LocalDate fecha,
             EstadoFactura estado
     );
@@ -77,11 +93,13 @@ findByCedulaPropietarioAndEstadoAndFechaGeneracionBetweenOrderByFechaGeneracionD
         LocalDate fechaFinal
 );
 
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
     List<Factura> findByCedulaPropietarioAndEstadoNotOrderByAnioAscMesAscIdAsc(
             String cedulaPropietario,
             EstadoFactura estado
     );
 
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
     List<Factura> findByCedulaPropietarioAndPredioCodigoPredioIgnoreCaseAndEstadoNotOrderByAnioAscMesAscIdAsc(
             String cedulaPropietario,
             String codigoPredio,

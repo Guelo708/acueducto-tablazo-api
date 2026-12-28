@@ -4,10 +4,12 @@ import com.cesde.aguas_paraiso.dto.PredioRequestDTO;
 import com.cesde.aguas_paraiso.dto.PredioResponseDTO;
 import com.cesde.aguas_paraiso.model.entity.Predio;
 import com.cesde.aguas_paraiso.model.entity.Sector;
+import com.cesde.aguas_paraiso.model.entity.Tarifa;
 import com.cesde.aguas_paraiso.model.entity.TipoPredio;
 import com.cesde.aguas_paraiso.model.entity.Usuario;
 import com.cesde.aguas_paraiso.repository.PredioRepository;
 import com.cesde.aguas_paraiso.repository.SectorRepository;
+import com.cesde.aguas_paraiso.repository.TarifaRepository;
 import com.cesde.aguas_paraiso.repository.TipoPredioRepository;
 import com.cesde.aguas_paraiso.repository.UsuarioRepository;
 import org.junit.jupiter.api.BeforeEach;
@@ -20,11 +22,17 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.util.List;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -41,6 +49,9 @@ class PredioServiceTest {
 
     @Mock
     private TipoPredioRepository tipoPredioRepository;
+
+    @Mock
+    private TarifaRepository tarifaRepository;
 
     @InjectMocks
     private PredioService predioService;
@@ -77,9 +88,57 @@ class PredioServiceTest {
         when(tipoPredioRepository.findById(1L)).thenReturn(Optional.of(tipoPredio));
     }
 
+    private void stubTarifaVigente(Long tipoPredioId, boolean existe) {
+        when(tarifaRepository.buscarTarifasVigentes(eq(tipoPredioId), any(LocalDate.class)))
+                .thenReturn(existe ? List.of(new Tarifa()) : List.of());
+    }
+
+    private PredioRequestDTO crearDto(String codigo, Long tipoPredioId) {
+        return new PredioRequestDTO(
+                codigo, 2L, 1L, tipoPredioId, "Finca", "El Tablazo", null, "Rionegro", null
+        );
+    }
+
+    @Test
+    void registrar_tipoSinTarifaVigente_rechazaYNoGuarda() {
+        stubRelacionesBasicas();
+        stubTarifaVigente(1L, false);
+
+        IllegalArgumentException ex = assertThrows(
+                IllegalArgumentException.class,
+                () -> predioService.registrar(crearDto("AP-0010", 1L))
+        );
+
+        assertTrue(ex.getMessage().contains("Residencial"));
+        verify(predioRepository, never()).save(any());
+    }
+
+    @Test
+    void actualizar_cambioATipoSinTarifa_rechazaPeroSinCambioDeTipoPermite() {
+        TipoPredio comercial = TipoPredio.builder().nombre("Comercial").build();
+        comercial.setId(9L);
+        Predio existente = Predio.builder().codigoPredio("AP-0011").tipoPredio(tipoPredio).build();
+        existente.setId(14L);
+        stubRelacionesBasicas();
+        when(tipoPredioRepository.findById(9L)).thenReturn(Optional.of(comercial));
+        when(predioRepository.findById(14L)).thenReturn(Optional.of(existente));
+        when(predioRepository.save(any(Predio.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        predioService.actualizar(14L, crearDto("AP-0011", 1L));
+        verifyNoInteractions(tarifaRepository);
+
+        stubTarifaVigente(9L, false);
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> predioService.actualizar(14L, crearDto("AP-0011", 9L))
+        );
+        assertEquals(tipoPredio, existente.getTipoPredio());
+    }
+
     @Test
     void registrar_sinFechaInicioFacturacion_asignaPrimerDiaDelMesActualColombia() {
         stubRelacionesBasicas();
+        stubTarifaVigente(1L, true);
         when(predioRepository.existsByCodigoPredio("AP-0001")).thenReturn(false);
         when(predioRepository.save(any(Predio.class))).thenAnswer(invocation -> {
             Predio p = invocation.getArgument(0);
@@ -112,6 +171,7 @@ class PredioServiceTest {
     @Test
     void registrar_conFechaInicioFacturacion_normalizaAlPrimerDiaDelMes() {
         stubRelacionesBasicas();
+        stubTarifaVigente(1L, true);
         when(predioRepository.existsByCodigoPredio("AP-0002")).thenReturn(false);
         when(predioRepository.save(any(Predio.class))).thenAnswer(invocation -> {
             Predio p = invocation.getArgument(0);

@@ -8,8 +8,18 @@ import org.springframework.data.repository.query.Param;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Optional;
 
 public interface PagoRepository extends JpaRepository<Pago, Long> {
+
+    /**
+     * Obtiene solo el ID de la factura, sin cargarla, para poder bloquearla
+     * antes de leer su estado.
+     */
+    @Query("SELECT p.factura.id FROM Pago p WHERE p.id = :pagoId")
+    Optional<Long> buscarFacturaIdPorPagoId(
+            @Param("pagoId") Long pagoId
+    );
 
     List<Pago> findByFacturaIdOrderByFechaPagoDesc(
             Long facturaId

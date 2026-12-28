@@ -2,6 +2,7 @@ package com.cesde.aguas_paraiso.service;
 
 import com.cesde.aguas_paraiso.dto.FacturaRequestDTO;
 import com.cesde.aguas_paraiso.dto.FacturaResponseDTO;
+import com.cesde.aguas_paraiso.dto.GeneracionMensualResponseDTO;
 import com.cesde.aguas_paraiso.model.entity.Factura;
 import com.cesde.aguas_paraiso.model.entity.Predio;
 import com.cesde.aguas_paraiso.model.entity.Tarifa;
@@ -97,8 +98,8 @@ class FacturaServiceTest {
         )).thenReturn(false);
         when(predioRepository.findById(predio.getId())).thenReturn(Optional.of(predio));
         when(usuarioRepository.findById(propietario.getId())).thenReturn(Optional.of(propietario));
-        when(tarifaRepository.buscarTarifaVigente(tipoPredio.getId(), fechaGeneracion))
-                .thenReturn(Optional.of(tarifa));
+        when(tarifaRepository.buscarTarifasVigentes(tipoPredio.getId(), fechaGeneracion))
+                .thenReturn(List.of(tarifa));
         when(facturaRepository.save(any(Factura.class))).thenAnswer(invocation -> {
             Factura f = invocation.getArgument(0);
             f.setId(100L);
@@ -184,10 +185,51 @@ class FacturaServiceTest {
         when(predioRepository.findAll()).thenReturn(List.of(predioAntiguo, predioNuevo));
         stubGeneracionExitosa(predioAntiguo, LocalDate.of(2026, 10, 1));
 
-        List<FacturaResponseDTO> generadas = facturaService.generarFacturasMensuales(10, 2026);
+        GeneracionMensualResponseDTO resultado = facturaService.generarFacturasMensuales(10, 2026);
 
-        assertEquals(1, generadas.size());
-        assertEquals("AP-0001", generadas.get(0).codigoPredio());
+        assertEquals(1, resultado.generadas().size());
+        assertEquals("AP-0001", resultado.generadas().get(0).codigoPredio());
+        assertTrue(resultado.omitidos().isEmpty());
         verify(facturaRepository, never()).existsByPredioIdAndMesAndAnio(2L, 10, 2026);
+    }
+
+    @Test
+    void generarFacturasMensuales_predioSinTarifa_seInformaYNoDetieneALosDemas() {
+        TipoPredio sinTarifa = TipoPredio.builder().nombre("Comercial").build();
+        sinTarifa.setId(9L);
+        Predio predioSinTarifa = crearPredio(1L, "AP-0001", LocalDate.of(2026, 1, 1), null);
+        predioSinTarifa.setTipoPredio(sinTarifa);
+        Predio predioNormal = crearPredio(2L, "AP-0002", LocalDate.of(2026, 1, 1), null);
+
+        when(predioRepository.findAll()).thenReturn(List.of(predioSinTarifa, predioNormal));
+        when(facturaRepository.existsByPredioIdAndMesAndAnio(1L, 10, 2026)).thenReturn(false);
+        when(predioRepository.findById(1L)).thenReturn(Optional.of(predioSinTarifa));
+        when(tarifaRepository.buscarTarifasVigentes(9L, LocalDate.of(2026, 10, 1))).thenReturn(List.of());
+        stubGeneracionExitosa(predioNormal, LocalDate.of(2026, 10, 1));
+
+        GeneracionMensualResponseDTO resultado = facturaService.generarFacturasMensuales(10, 2026);
+
+        assertEquals(1, resultado.generadas().size());
+        assertEquals("AP-0002", resultado.generadas().get(0).codigoPredio());
+        assertEquals(1, resultado.omitidos().size());
+        assertEquals("AP-0001", resultado.omitidos().get(0).codigoPredio());
+        assertTrue(resultado.omitidos().get(0).motivo().contains("tarifa vigente"));
+    }
+
+    @Test
+    void generarFactura_tarifasSuperpuestas_rechazaSinElegirUna() {
+        Predio predio = crearPredio(1L, "AP-0001", LocalDate.of(2026, 1, 1), null);
+        when(predioRepository.findById(1L)).thenReturn(Optional.of(predio));
+        when(usuarioRepository.findById(propietario.getId())).thenReturn(Optional.of(propietario));
+        when(tarifaRepository.buscarTarifasVigentes(1L, LocalDate.of(2026, 10, 1)))
+                .thenReturn(List.of(tarifa, tarifa));
+
+        IllegalArgumentException ex = assertThrows(
+                IllegalArgumentException.class,
+                () -> facturaService.generarFactura(new FacturaRequestDTO(1L, 10, 2026))
+        );
+
+        assertTrue(ex.getMessage().contains("más de una tarifa"));
+        verify(facturaRepository, never()).save(any());
     }
 }

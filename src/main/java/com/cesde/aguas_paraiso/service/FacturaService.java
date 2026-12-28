@@ -2,6 +2,8 @@ package com.cesde.aguas_paraiso.service;
 
 import com.cesde.aguas_paraiso.dto.FacturaRequestDTO;
 import com.cesde.aguas_paraiso.dto.FacturaResponseDTO;
+import com.cesde.aguas_paraiso.dto.GeneracionMensualResponseDTO;
+import com.cesde.aguas_paraiso.dto.PredioOmitidoDTO;
 import com.cesde.aguas_paraiso.model.entity.Factura;
 import com.cesde.aguas_paraiso.model.entity.Predio;
 import com.cesde.aguas_paraiso.model.entity.Tarifa;
@@ -302,9 +304,12 @@ public class FacturaService {
     /**
      * Genera las facturas mensuales de todos los predios.
      * Omite los predios que ya tienen factura para ese periodo.
+     *
+     * Un predio que no se puede facturar (por ejemplo, sin tarifa vigente)
+     * no detiene a los demás: se informa en la lista de omitidos.
      */
     @Transactional
-    public List<FacturaResponseDTO> generarFacturasMensuales(
+    public GeneracionMensualResponseDTO generarFacturasMensuales(
             Integer mes,
             Integer anio
     ) {
@@ -312,6 +317,7 @@ public class FacturaService {
 
         List<Predio> predios = predioRepository.findAll();
         List<Factura> facturasGeneradas = new ArrayList<>();
+        List<PredioOmitidoDTO> omitidos = new ArrayList<>();
 
         for (Predio predio : predios) {
             if (esPeriodoAnteriorAlInicio(
@@ -330,17 +336,28 @@ public class FacturaService {
                     );
 
             if (!facturaExistente) {
-                Factura factura = generarFacturaEntidad(
-                        predio.getId(),
-                        mes,
-                        anio
-                );
-
-                facturasGeneradas.add(factura);
+                // Solo se capturan las validaciones de negocio; un error de
+                // base de datos sí debe deshacer toda la operación.
+                try {
+                    facturasGeneradas.add(generarFacturaEntidad(
+                            predio.getId(),
+                            mes,
+                            anio
+                    ));
+                } catch (IllegalArgumentException ex) {
+                    omitidos.add(new PredioOmitidoDTO(
+                            predio.getId(),
+                            predio.getCodigoPredio(),
+                            ex.getMessage()
+                    ));
+                }
             }
         }
 
-        return convertirListaADTO(facturasGeneradas);
+        return new GeneracionMensualResponseDTO(
+                convertirListaADTO(facturasGeneradas),
+                omitidos
+        );
     }
 
     /**
@@ -354,7 +371,7 @@ public class FacturaService {
         LocalDate fechaActual = LocalDate.now();
 
         List<Factura> facturasVencidas = facturaRepository
-                .findByFechaVencimientoBeforeAndEstadoNot(
+                .findByFechaVencimientoBeforeAndEstadoNotOrderByAnioAscMesAscIdAsc(
                         fechaActual,
                         EstadoFactura.PAGADA
                 );
@@ -517,17 +534,10 @@ public class FacturaService {
                 15
         );
 
-        Tarifa tarifaVigente = tarifaRepository
-                .buscarTarifaVigente(
-                        predio.getTipoPredio().getId(),
-                        fechaGeneracion
-                )
-                .orElseThrow(() ->
-                        new IllegalArgumentException(
-                                "No existe una tarifa vigente para "
-                                        + "el tipo de predio en el periodo indicado"
-                        )
-                );
+        Tarifa tarifaVigente = obtenerTarifaUnica(
+                predio.getTipoPredio().getId(),
+                fechaGeneracion
+        );
 
         Factura factura = Factura.builder()
                 .predio(predio)
@@ -545,6 +555,36 @@ public class FacturaService {
                 .build();
 
         return facturaRepository.save(factura);
+    }
+
+    /**
+     * Obtiene la única tarifa vigente en la fecha. Si hay varias, no se elige
+     * una al azar: el valor de la factura dependería de ello.
+     */
+    private Tarifa obtenerTarifaUnica(
+            Long tipoPredioId,
+            LocalDate fecha
+    ) {
+        List<Tarifa> vigentes = tarifaRepository.buscarTarifasVigentes(
+                tipoPredioId,
+                fecha
+        );
+
+        if (vigentes.isEmpty()) {
+            throw new IllegalArgumentException(
+                    "No existe una tarifa vigente para "
+                            + "el tipo de predio en el periodo indicado"
+            );
+        }
+
+        if (vigentes.size() > 1) {
+            throw new IllegalArgumentException(
+                    "El tipo de predio tiene más de una tarifa vigente "
+                            + "en el periodo indicado. Corrige sus fechas"
+            );
+        }
+
+        return vigentes.get(0);
     }
 
     /**
