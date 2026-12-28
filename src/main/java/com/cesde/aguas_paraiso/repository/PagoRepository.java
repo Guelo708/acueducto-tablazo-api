@@ -22,6 +22,8 @@ public interface PagoRepository extends JpaRepository<Pago, Long> {
             @Param("pagoId") Long pagoId
     );
 
+    long countByFacturaId(Long facturaId);
+
     interface TotalPagado {
         Long getFacturaId();
 

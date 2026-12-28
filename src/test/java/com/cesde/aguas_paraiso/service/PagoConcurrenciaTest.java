@@ -42,8 +42,10 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Usa transacciones reales sobre H2 en memoria. En cada caso, una operación
@@ -180,6 +182,34 @@ class PagoConcurrenciaTest {
         dejarComoFacturaAntiguaDelMesActual();
         facturaService.actualizarFacturasVencidas();
         assertFactura("5000", EstadoFactura.PARCIAL);
+    }
+
+    @Test
+    void eliminarFactura_conPagos_explicaElMotivoYLaConserva() {
+        pagoService.registrar(pago("5000"));
+
+        IllegalArgumentException ex = assertThrows(
+                IllegalArgumentException.class, () -> facturaService.eliminar(facturaId));
+
+        assertTrue(ex.getMessage().contains("01/2026"));
+        assertTrue(ex.getMessage().contains("1 pago registrado"));
+        assertTrue(facturaRepository.existsById(facturaId));
+    }
+
+    @Test
+    void eliminarFactura_sinPagos_laElimina() {
+        facturaService.eliminar(facturaId);
+
+        assertFalse(facturaRepository.existsById(facturaId));
+    }
+
+    @Test
+    void eliminarFacturaDuranteUnPago_laConserva() {
+        Future<?> eliminacion = pagarMientrasOtraOperacionEspera(
+                "15000", () -> facturaService.eliminar(facturaId));
+
+        assertRechazada(eliminacion);
+        assertFactura("15000", EstadoFactura.PAGADA);
     }
 
     @Test

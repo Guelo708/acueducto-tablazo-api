@@ -231,6 +231,9 @@ public class TarifaService {
      * La relación con TipoPredio se vuelve a buscar por ID,
      * evitando que el cliente envíe una entidad incompleta.
      *
+     * La vigencia no puede cruzarse con la de otra tarifa del mismo tipo:
+     * con dos tarifas en la misma fecha no se puede facturar.
+     *
      * @param id identificador de la tarifa que se actualizará
      * @param dto nuevos datos de la tarifa
      * @return tarifa actualizada como TarifaResponseDTO
@@ -257,6 +260,8 @@ public class TarifaService {
                         )
                 );
 
+        validarVigenciaSinCruces(id, tipoPredio, dto);
+
         tarifaExistente.setTipoPredio(tipoPredio);
         tarifaExistente.setValor(dto.valor());
         tarifaExistente.setFechaInicio(dto.fechaInicio());
@@ -266,6 +271,37 @@ public class TarifaService {
                 tarifaRepository.save(tarifaExistente);
 
         return convertirADTO(tarifaActualizada);
+    }
+
+    /**
+     * Comprueba que la vigencia solicitada no se cruce con otra tarifa
+     * del mismo tipo de predio. Una fecha final nula significa sin límite.
+     */
+    private void validarVigenciaSinCruces(
+            Long id,
+            TipoPredio tipoPredio,
+            TarifaRequestDTO dto
+    ) {
+        tarifaRepository
+                .findByTipoPredioIdOrderByFechaInicioDesc(tipoPredio.getId())
+                .stream()
+                .filter(otra -> !otra.getId().equals(id))
+                .filter(otra -> otra.getFechaFin() == null
+                        || !otra.getFechaFin().isBefore(dto.fechaInicio()))
+                .filter(otra -> dto.fechaFin() == null
+                        || !dto.fechaFin().isBefore(otra.getFechaInicio()))
+                .findFirst()
+                .ifPresent(otra -> {
+                    throw new IllegalArgumentException(
+                            "Las fechas se cruzan con otra tarifa de \""
+                                    + tipoPredio.getNombre()
+                                    + "\" vigente desde " + otra.getFechaInicio()
+                                    + (otra.getFechaFin() == null
+                                    ? " sin fecha final"
+                                    : " hasta " + otra.getFechaFin())
+                                    + ". Ajusta la fecha de inicio o de fin"
+                    );
+                });
     }
 
     /**

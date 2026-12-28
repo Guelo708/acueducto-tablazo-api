@@ -419,17 +419,38 @@ public class FacturaService {
     }
 
     /**
-     * Elimina una factura después de verificar su existencia.
+     * Elimina una factura que no tenga pagos registrados.
+     *
+     * Se bloquea la factura para que no entre un pago entre la
+     * comprobación y la eliminación.
      */
     @Transactional
     public void eliminar(Long id) {
-        if (!facturaRepository.existsById(id)) {
+        Factura factura = facturaRepository.buscarPorIdParaActualizar(id)
+                .orElseThrow(() ->
+                        new IllegalArgumentException(
+                                "No existe una factura con el ID: " + id
+                        )
+                );
+
+        long cantidadPagos = pagoRepository.countByFacturaId(id);
+
+        if (cantidadPagos > 0) {
             throw new IllegalArgumentException(
-                    "No existe una factura con el ID: " + id
+                    String.format(
+                            "No se puede eliminar la factura %02d/%d del predio %s porque tiene %s. "
+                                    + "Si el cobro es incorrecto, elimina primero sus pagos",
+                            factura.getMes(),
+                            factura.getAnio(),
+                            factura.getPredio().getCodigoPredio(),
+                            cantidadPagos == 1
+                                    ? "1 pago registrado"
+                                    : cantidadPagos + " pagos registrados"
+                    )
             );
         }
 
-        facturaRepository.deleteById(id);
+        facturaRepository.delete(factura);
     }
 
     /**
