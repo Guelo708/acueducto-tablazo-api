@@ -8,6 +8,7 @@ import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
@@ -103,5 +104,32 @@ findByCedulaPropietarioAndEstadoAndFechaGeneracionBetweenOrderByFechaGeneracionD
             String cedulaPropietario,
             String codigoPredio,
             EstadoFactura estado
+    );
+
+    interface FacturaPorCobrar {
+        Long getId();
+
+        String getCedula();
+
+        BigDecimal getValor();
+
+        EstadoFactura getEstado();
+    }
+
+    @Query("""
+        SELECT f.id AS id, f.cedulaPropietario AS cedula, f.valorFactura AS valor, f.estado AS estado
+        FROM Factura f
+        WHERE f.estado <> :pagada
+    """)
+    List<FacturaPorCobrar> buscarPorCobrar(@Param("pagada") EstadoFactura pagada);
+
+    @Query("""
+        SELECT f.id AS id, f.cedulaPropietario AS cedula, f.valorFactura AS valor, f.estado AS estado
+        FROM Factura f
+        WHERE f.cedulaPropietario = :cedula AND f.estado <> :pagada
+    """)
+    List<FacturaPorCobrar> buscarPorCobrarDeCedula(
+            @Param("cedula") String cedula,
+            @Param("pagada") EstadoFactura pagada
     );
 }
